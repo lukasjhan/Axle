@@ -17,6 +17,11 @@ conformance defects remain recorded and **not yet fixed** in the [18013-5 table]
 per-`DocRequest` reader auth, Annex B EKU, and §9.3.3 IACA subject checks. They sit inside areas this
 matrix previously marked ✅, so read that table before trusting the "At a glance" row.
 
+**2026-08-24** — recorded the three proximity **transport** items this matrix had never named: BLE L2CAP
+CoC, NFC data transfer (`A0000002480400`), and the second edition's NFCv2 engagement (`A0000002480401`).
+All ⬜, all with a spec-level fallback to what ships today, so none of them breaks interop — see the
+[18013-5 table](#isoiec-18013-52021).
+
 Legend: ✅ implemented · 🟡 partial · ⬜ not yet · 🔴 conformance defect (a normative *shall* the code does not meet).
 
 ## At a glance
@@ -39,6 +44,7 @@ Open items (both language trees):
 - **SD-JWT VC Type Metadata (§4)** — `vct` resolution / `extends` / display / JSON-schema, plus `vct#integrity`.
 - **Trust cluster** — DCQL `trusted_authorities`; the `verifier_attestation` / `decentralized_identifier` / `openid_federation` client-ID prefixes; real-time revocation (CRL / OCSP / LOTL-2). Not a security boundary (the verifier re-validates issuer trust per OpenID4VP §6.1, DCQL matching is `SHOULD`).
 - **iOS NFC proximity transport** — iOS ships the BLE transport (both modes, holder & reader); NFC engagement stays Android-only (iOS HCE is region-restricted).
+- **Proximity transport fast paths** — BLE L2CAP CoC, NFC data transfer, and the second edition's NFCv2 engagement are all ⬜. GATT (plus NFC engagement handing over to BLE) is the only path that ships; each of the three falls back to it by design, so this is throughput and next-edition readiness, not conformance.
 
 Items marked a [deliberate non-goal](#deliberate-non-goals) (the legacy `vc+sd-jwt` typ, the TS-literal `OID4VPHandover`, 18013-7 Annex A website retrieval, …) are decisions, not to-dos.
 
@@ -140,6 +146,17 @@ Only what is 🟡/⬜ is listed; everything else in the tables above verified cl
 
 ### ISO/IEC 18013-5:2021
 
+`DeviceRetrievalMethod` types (§8.2.1.1), so the ⬜ rows below read as a set rather than as scattered
+omissions — one ships, one is a decision, two are unbuilt, one is a future edition:
+
+| Type | Method | Defined in | Us |
+|---|---|---|---|
+| 1 | NFC data transfer (ISO-DEP, ENVELOPE chaining) | :2021 §8.3.3.1.2 | ⬜ engagement only |
+| 2 | BLE (GATT; L2CAP CoC as an unstandardized fast path) | :2021 §8.3.3.1.1 | ✅ GATT · ⬜ L2CAP |
+| 3 | Wi-Fi Aware (NAN) | :2021 §8.3.3.1.3 | ⬜ and expected to stay so |
+| 4 | HTTP website retrieval | 18013-7 Annex A | [deliberate non-goal](#deliberate-non-goals) |
+| 5 | NFCv2 (engagement + hybrid transport) | second edition | ⬜ tracking |
+
 | Gap | Spec ref | Detail |
 |---|---|---|
 | Reader auth verified for one `DocRequest` only | §9.1.4 | 🔴 `readerAuth` signs `ReaderAuthentication = ["ReaderAuthentication", SessionTranscript, ItemsRequestBytes]` — its *own* `ItemsRequestBytes` — so a multi-document `DeviceRequest` carries one signature per `DocRequest`, and §9.1.4 requires the mdoc to regenerate the structure and validate the signature. `ProximityService.verifyReader` validates only the first `DocRequest` that has a `readerAuth` (`ProximityService.kt:223`, `.swift:177`) and applies that verdict to the whole request, so documents/elements requested in unsigned `DocRequest`s are presented to the holder under a "trusted reader" badge. Needs per-document verification and a per-document trust flag on `RequestedDocumentView` |
@@ -158,7 +175,10 @@ Only what is 🟡/⬜ is listed; everything else in the tables above verified cl
 | Ephemeral-key curves | §9.1.5.2 Table 22 | ✅ P-256, P-384 and P-521 — proximity session keys (`EphemeralKeyPair(curve)`; holder via `PresentationConfig.proximitySessionCurve`, reader matches the mdoc's EDeviceKey curve) and OpenID4VP `direct_post.jwt` / `dc_api.jwt` response encryption (ECDH-ES follows the verifier's chosen curve). No Brainpool / X25519 / X448 |
 | `DeviceResponse` errors/status | §8.3.2.1.2.2-.3 | 🟡 a non-zero DeviceResponse **status** (Table 8: 10/11/12 → no documents) is now surfaced on the reader (`MdocReader.verifyDeviceResponse` / `ProximityReaderService.read` throw instead of reporting empty). `documentErrors` / per-document `errors` maps **deliberately not modeled** — mostly ErrorCode 0 ("not returned"), deducible from request↔response; holder still emits `status: 0` + selective-disclosure omission (no error-structure emit) |
 | MSO optional fields | §9.1.2.4 | 🟡 `keyAuthorizations` parsed (`nameSpaces` + `dataElements`, used to authorize mdoc `transaction_data` device-signed elements); `expectedUpdate`, `keyInfo` not parsed |
-| Wi-Fi Aware · server retrieval (WebAPI/OIDC) | §8.3.3.1.3/§8.3.3.2 (optional) | ⬜ |
+| BLE L2CAP CoC transport | §8.3.3.1.1 (absent from the 2021 text) | ⬜ GATT only, both trees. The data path is the `Client2Server`/`Server2Client` characteristics with the `0x01`/`0x00` chunk prefix, bounded by ATT_MTU; L2CAP CoC replaces that with a credit-flow-controlled stream (SDU up to 64 KiB) reached by reading a PSM from an extra characteristic (`0000000a` peripheral server mode, `0000000b` central client mode) or from the engagement / OOB service data. **Not standardized** — a de-facto extension both platforms expose (Multipaz documents its own engagement PSM as "currently not standardized"), expected to land in the second edition. Interop-safe to skip: no L2CAP characteristic ⇒ the peer stays on GATT. Worth measuring for large mdocs (Photo ID portrait), where the per-chunk round trips dominate. Platform floors: Android `listenUsingInsecureL2capChannel` (API 29+), iOS `publishL2CAPChannel` / `openL2CAPChannel` (11+) |
+| NFC device retrieval (data transfer) | §8.3.3.1.2 | ⬜ engagement only. The HCE service registers the Type 4 Tag AID `D2760000850101` alone (`android/proximity/src/main/res/xml/nfc_apduservice.xml`); the mdoc NFC data-transfer application `A0000002480400` (ENVELOPE APDU chaining over ISO-DEP) is not implemented, so every tap hands over to BLE and a reader offering no BLE carrier cannot read us |
+| NFCv2 engagement | 18013-5 second edition (unpublished) | ⬜ tracking only. A new AID `A0000002480401` replaces the tag-emulation ceremony: the SELECT response itself returns CBOR (the mdoc's max command APDU size), then engagement is a CBOR ReaderEngagement / DeviceEngagement exchange in DO'53' ENVELOPE APDUs — no Capability Container read, no NDEF Connection Handover records. It adds device retrieval method **type 5** ("stay on NFC"), turning the engagement channel into the session channel, plus sequence numbers. Multipaz ships it behind its reader's "NFCv2" button and falls back to the NDEF path on `6A82`, so our v1-only holder keeps interoperating. Not actionable until the edition publishes — the AID and encoding can still move |
+| Wi-Fi Aware · server retrieval (WebAPI/OIDC) | §8.3.3.1.3/§8.3.3.2 (optional) | ⬜ Wi-Fi Aware is the one method whose throughput makes mdoc size irrelevant (engagement carries passphrase + operating class / channel / band, options 0-3), and the one nothing in the ecosystem ships: Android needs `android.hardware.wifi.aware` hardware, iOS had no public API until the iOS 26 WiFiAware framework, and the setup latency and power cost dwarf a credential this small. Recorded as unbuilt, not as a to-do |
 | Shared mdoc golden vectors | — | ⬜ `vectors/` covers CBOR/COSE only; cross-language mdoc equivalence rests on round-trip tests + live interop |
 
 ### ISO/IEC TS 18013-7:2025
