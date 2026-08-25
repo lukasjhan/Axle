@@ -102,11 +102,16 @@ struct FlowLoading: View {
 
 /// Centered terminal state: a coloured badge + title + subtitle + one primary button (android
 /// `SuccessStep` / `FailedStep`).
+///
+/// [subtitle] is the line a User reads; [detail] is the underlying technical reason (an SDK error message),
+/// rendered smaller in its own card — this is an interop demo, so the reason a request was refused has to be
+/// readable on the device, not only in the Debug log (android `PresentFailed`).
 struct FlowResult: View {
     enum Kind { case success, failure }
     let kind: Kind
     let title: String
     var subtitle: String = ""
+    var detail: String? = nil
     let buttonTitle: String
     let onButton: () -> Void
 
@@ -128,6 +133,14 @@ struct FlowResult: View {
             if !subtitle.isEmpty {
                 Spacer().frame(height: 8)
                 Text(subtitle).font(WalletFont.bodyMedium).foregroundStyle(WalletTheme.inkMuted).multilineTextAlignment(.center)
+            }
+            if let detail, !detail.isEmpty, detail != subtitle {
+                Spacer().frame(height: 16)
+                Text(detail)
+                    .font(WalletFont.bodySmall).foregroundStyle(WalletTheme.danger).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(14)
+                    .background(WalletTheme.dangerBg, in: RoundedRectangle(cornerRadius: 12))
             }
             Spacer().frame(height: 28)
             PrimaryButton(title: buttonTitle, action: onButton)

@@ -56,7 +56,15 @@ struct PresentView: View {
         case .shared:
             FlowResult(kind: .success, title: "Shared", subtitle: "The verifier received the selected data.", buttonTitle: "Done", onButton: onDone)
         case .failed:
-            FlowResult(kind: .failure, title: "Couldn't share", subtitle: errorMessage ?? "The presentation failed.", buttonTitle: "Close", onButton: onCancel)
+            // Android splits these across two screens — a request that never resolves fails in `WalletRoot`,
+            // before `PresentScreen` opens. iOS hands the session straight to this view, so the same split is
+            // made here: no resolved request yet means the verifier was refused, not that sharing failed.
+            if request == nil {
+                FlowResult(kind: .failure, title: "Couldn't read the request", subtitle: WalletModel.requestHint,
+                           detail: errorMessage, buttonTitle: "Close", onButton: onCancel)
+            } else {
+                FlowResult(kind: .failure, title: "Couldn't share", subtitle: errorMessage ?? "The presentation failed.", buttonTitle: "Close", onButton: onCancel)
+            }
         }
     }
 

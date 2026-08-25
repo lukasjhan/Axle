@@ -25,11 +25,18 @@ final class WalletModel {
     var presentingSession: PresentationSession?
     /// Drives the QR scanner sheet (hosted at the `WalletHome` root; any tab can raise it).
     var showScanner = false
+    /// A link the wallet refused before any flow screen could open (android `WalletRoot.failure`).
+    var linkFailure: LinkFailure?
 
     let wallet = DemoWallet.shared
 
     static let offerSchemes: Set<String> = ["openid-credential-offer", "haip-vci"]
     static let vpSchemes: Set<String> = ["openid4vp", "eudi-openid4vp", "mdoc-openid4vp", "haip-vp"]
+
+    static let offerHint =
+        "The issuer's credential offer couldn't be resolved. It may have expired, or already been used."
+    static let requestHint =
+        "The verifier's request was rejected. It may have expired, or it may not follow OpenID4VP 1.0."
 
     /// Initial load plus a long-lived subscription to credential changes, so lists stay live after
     /// issuance/deletion without manual refresh tokens (android `credentials.changes.collect`).
@@ -67,8 +74,20 @@ final class WalletModel {
             // state until `.requestResolved`, then the consent screen.
             presentingSession = wallet.presentation.start(uri)
         } else {
-            LogStore.shared.log("⚠️ Unrecognized scheme '\(scheme)' (expected an offer or presentation link)")
+            fail(
+                "Unsupported link",
+                "This QR code isn't an issuer offer or a verifier request.",
+                "Scheme '\(scheme)' is not one this wallet handles."
+            )
         }
+    }
+
+    /// A link that never reaches `IssueView`/`PresentView` fails here, before any flow UI exists. Those screens
+    /// own their own failed step; this stage used to only write to the debug log, so a rejected offer just
+    /// dropped the User back on Home with no explanation (android `WalletRoot.fail`).
+    private func fail(_ title: String, _ message: String, _ detail: String?) {
+        LogStore.shared.log("❌ \(title): \(detail ?? message)")
+        linkFailure = LinkFailure(title: title, message: message, detail: detail)
     }
 
     private func resolveOffer(_ uri: String) async {
@@ -77,7 +96,7 @@ final class WalletModel {
         do {
             issuingOffer = try await wallet.issuance.resolveOffer(uri)
         } catch {
-            LogStore.shared.log("❌ resolveOffer: \(error)")
+            fail("Couldn't read the offer", Self.offerHint, "\(error)")
         }
     }
 
@@ -117,4 +136,12 @@ final class WalletModel {
         LogStore.shared.log("Wallet reset — all credentials and activity erased")
         await refresh()
     }
+}
+
+/// A link (offer or presentation request) the wallet refused before any flow screen could open.
+struct LinkFailure: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let detail: String?
 }

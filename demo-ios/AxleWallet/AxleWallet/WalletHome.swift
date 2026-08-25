@@ -61,6 +61,11 @@ struct WalletHome: View {
             }
         }
         .overlay {
+            if let failure = model.linkFailure {
+                LinkFailureOverlay(failure: failure) { model.linkFailure = nil }
+            }
+        }
+        .overlay {
             if let busy = model.busy { BusyOverlay(message: busy) }
         }
     }
@@ -71,6 +76,31 @@ struct WalletHome: View {
 
     private var presentingBinding: Binding<Bool> {
         Binding(get: { model.presentingSession != nil }, set: { if !$0 { model.presentingSession = nil } })
+    }
+}
+
+/// A link the wallet refused before any flow screen could open (android `LinkFailureOverlay`) — the offer
+/// path and an unrecognized scheme have no flow UI to report into, so they raise this instead of dropping
+/// the User back on Home with nothing but a debug-log line. Opaque and hit-testable, so the tabs underneath
+/// stay untouchable until it is closed.
+private struct LinkFailureOverlay: View {
+    let failure: LinkFailure
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack {
+            WalletTheme.screen.ignoresSafeArea()
+            FlowResult(
+                kind: .failure,
+                title: failure.title,
+                subtitle: failure.message,
+                detail: failure.detail,
+                buttonTitle: "Close",
+                onButton: onClose
+            )
+            .padding(.horizontal, 28)
+        }
+        .contentShape(Rectangle())
     }
 }
 
